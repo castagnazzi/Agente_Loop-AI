@@ -33,6 +33,9 @@ function comandoSomenteLeitura(cmd) {
 const MAX_DEPTH = 2;
 const WEB_MAX = 8;    // consultas à web (websearch + webfetch) por pedido antes de exigir a entrega
 const MAX_BUSCAS = 3; // pesquisas (websearch) por pedido; depois só leitura de páginas
+// bash rodando Invoke-WebRequest/curl/fetch burla o orçamento acima (visto num pedido real: dezenas de
+// tentativas de baixar textura/imagem externa via bash, sem nunca contar pro limite de web) — conta igual.
+const BUSCA_VIA_BASH = /Invoke-WebRequest|Invoke-RestMethod|curl(\.exe)?\s|wget\s|fetch\(|\.get\(\s*['"]https?:/i;
 const IMG_MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
 const ALWAYS_ALLOWED = new Set(['skill', 'criar_projeto', 'registro_atividades', 'iniciar_servidor', 'parar_servidor']); // ferramentas internas inofensivas, liberadas a todo agente
 
@@ -698,11 +701,12 @@ class Engine {
         }
         // orçamento de pesquisa: no máximo 3 buscas (depois só leitura de páginas) e WEB_MAX consultas no total; depois exige a entrega
         buscas += r.toolCalls.filter((c) => c.name === 'websearch').length;
-        leituras += r.toolCalls.filter((c) => c.name === 'webfetch').length;
+        const fetchesPorBash = r.toolCalls.filter((c) => c.name === 'bash' && BUSCA_VIA_BASH.test(c.args || '')).length;
+        leituras += r.toolCalls.filter((c) => c.name === 'webfetch').length + fetchesPorBash;
         const sem = (nomes) => tools.filter((t) => !nomes.includes(t.function.name));
         if (buscas + leituras >= WEB_MAX && !semWeb && tools.some((t) => /^web(search|fetch)$/.test(t.function.name))) {
           semWeb = true; ferramentas = sem(['websearch', 'webfetch']); ctx.bloqueadas.add('websearch').add('webfetch');
-          messages.push({ role: 'user', content: `[Sistema] Você já fez ${buscas + leituras} consultas na web: é o suficiente. As ferramentas de pesquisa foram desativadas para este pedido. ESCREVA AGORA o resultado completo (documento com criar_documento, ou arquivo com write) usando o que reuniu e seu conhecimento técnico, e depois resuma ao usuário. Não peça confirmação.` });
+          messages.push({ role: 'user', content: `[Sistema] Você já fez ${buscas + leituras} consultas na web (contando tentativas de baixar algo de fora via bash/Invoke-WebRequest/curl/fetch): é o suficiente. As ferramentas de pesquisa foram desativadas para este pedido e você NÃO deve mais tentar baixar arquivos externos (texturas, imagens, bibliotecas) por bash também. ESCREVA AGORA o resultado completo (documento com criar_documento, ou arquivo com write) usando o que reuniu e seu conhecimento técnico — se precisava de uma imagem/textura externa e não conseguiu, use uma alternativa gerada por código (cor sólida, gradiente, canvas) em vez de insistir em baixar — e depois resuma ao usuário. Não peça confirmação.` });
           this.emit({ type: 'nudge', id, n: 0, motivo: 'pesquisa' });
         } else if (buscas >= MAX_BUSCAS && !semBusca && !semWeb && tools.some((t) => t.function.name === 'websearch')) {
           semBusca = true; ferramentas = sem(['websearch']); ctx.bloqueadas.add('websearch');
