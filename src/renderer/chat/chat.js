@@ -2,12 +2,17 @@ const $ = (id) => document.getElementById(id);
 const log = $('log'), think = $('think'), input = $('input'), status = $('status');
 let files = [], current = null, thinkStarted = false, lastModel = '';
 
+// só rola sozinho se o usuário já estava perto do final — senão, rolar pra cima pra ler
+// ficava "travado": qualquer texto chegando (raciocínio rápido, resposta em stream) puxava de volta.
+const pertoDoFim = (el, tol = 32) => el.scrollHeight - el.scrollTop - el.clientHeight <= tol;
+
 function addMsg(text, cls) {
+  const near = pertoDoFim(log);
   const d = document.createElement('div');
   d.className = `msg ${cls}`;
   d.textContent = text;
   log.appendChild(d);
-  log.scrollTop = log.scrollHeight;
+  if (near) log.scrollTop = log.scrollHeight;
   return d;
 }
 
@@ -85,14 +90,14 @@ window.loop.getSettings().then((s) => applyTheme(s.colors));
 // ---- eventos do engine ----
 const agents = new Map(); // id -> { name, color, parent, bubble }
 const label = (id) => { const a = agents.get(id); return a ? `[${a.name}]` : ''; };
-const addThink = (t) => { think.textContent += t; think.scrollTop = think.scrollHeight; };
+const addThink = (t) => { const near = pertoDoFim(think); think.textContent += t; if (near) think.scrollTop = think.scrollHeight; };
 
 // indicador de "continua trabalhando" na conversa principal — evita a sensação de
 // espaço vazio entre uma permissão respondida (ou uma ferramenta) e a próxima fala
 let working = null;
 function setWorking(text) {
   if (!working) working = addMsg(text, 'bot working');
-  else { working.textContent = text; log.scrollTop = log.scrollHeight; }
+  else { const near = pertoDoFim(log); working.textContent = text; if (near) log.scrollTop = log.scrollHeight; }
 }
 function clearWorking() { if (working) { working.remove(); working = null; } }
 
@@ -124,8 +129,7 @@ window.loop.onEvent((ev) => {
         clearWorking();
         a.bubble = addMsg('', 'bot');
       }
-      a.bubble.textContent += ev.text;
-      log.scrollTop = log.scrollHeight;
+      { const near = pertoDoFim(log); a.bubble.textContent += ev.text; if (near) log.scrollTop = log.scrollHeight; }
       break;
     }
     case 'tool': {
